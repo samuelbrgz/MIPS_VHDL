@@ -17,8 +17,12 @@ begin
 	process(clk, rst) 
 	begin
 		if rst = '1' then
-			mem(8) <= std_logic_vector(to_unsigned(5, 32));
-			mem(9) <= std_logic_vector(to_unsigned(7, 32));
+			mem(17) <= X"0000000C";
+			mem(18) <= X"00000001";
+			mem(19) <= X"FFFFFFF6";
+			mem(20) <= X"FFFFFFFB";
+			mem(21) <= X"7FFFFFFF";
+			mem(22) <= X"80000000";
 		elsif rising_edge(clk) then
 			if WE3 = '1' and to_integer(unsigned(wa3)) /= 0 then
 				mem(to_integer(unsigned(wa3))) <= WD3;
