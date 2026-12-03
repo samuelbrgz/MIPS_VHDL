@@ -1,2 +1,2 @@
 # MIPS_VHDL
-Arquitetura em VHDL capaz de executar instruções lógicas e aritmeticas TIPO-R do assembly MIPS baseada em processador MIPS uniciclo.
+Arquitetura em VHDL capaz de executar instruções lógicas e aritmeticas TIPO-R baseada em processador MIPS uniciclo. o trabalho compreende o desenvolvimento uma arquitetura que realize operações logicas e aritméticas do tipo-R da arquitetura MIPS, bem como a validação e teste do sistema e o fluxo do caminho de dados e a organização da unidade de controle. Para isso, foi desenvolvido uma arquitetura uniciclo MIPS baseada na arquitetura proposta por Harris & Harris. Para a validação e teste do comportamento da arquitetura foi realizado simulações e síntese nos ambientes MARS, DrMIPS, ModelSim e o Quartus. 
