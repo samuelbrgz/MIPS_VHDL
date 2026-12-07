@@ -26,7 +26,6 @@ architecture Behavioral of mips is
     signal SignImmSh : std_logic_vector(31 downto 0);
     signal ALUResult : std_logic_vector(31 downto 0);
     signal ReadData : std_logic_vector(31 downto 0);
-    signal PCSrc : std_logic;
 
     signal MemtoReg : std_logic;
     signal MemWrite : std_logic;
@@ -118,14 +117,14 @@ architecture Behavioral of mips is
 		y: out STD_LOGIC_VECTOR(31 downto 0)
 	);
 	end component; 
-    
+
 begin
 
     pcmux: mux2 generic map(32)
     port map(
         d0 => PCPlus4, 
 	    d1 => PCBranch, 
-        s => PCSrc, 
+        s => Branch and zero, 
         y => PCNext
     );	 
 	 
