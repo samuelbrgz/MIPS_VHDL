@@ -25,6 +25,8 @@ architecture struct of controller is
 			);
 		end component;
 		
+		signal currControl: std_logic_vector(2 downto 0);
+		signal currRegWrite : std_logic;
 		signal aluop: std_logic_vector(1 downto 0);
 		
 		for md: maindec use entity work.maindec(rtl);
@@ -37,13 +39,17 @@ begin
 			Branch => Branch,
 			ALUSrc => ALUSrc,
 			RegDst => RegDst,
-			RegWrite => RegWrite,
+			RegWrite => currRegWrite,
 			ALUOp => aluop
 		);
 		ad: aludec port map(
 			Funct => Funct,
-			ALUControl => ALUcontrol,
+			ALUControl => currControl,
 			ALUOp => aluop
 		);
+		
+		ALUControl <= currControl;
+		RegWrite <= '0' when currControl = "111" else currRegWrite;
+		
 end architecture struct;
 		

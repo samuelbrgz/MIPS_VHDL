@@ -17,6 +17,7 @@ begin
 	process(clk, rst) 
 	begin
 		if rst = '1' then
+			mem <= (others => (others => '0'));
 			mem(17) <= X"0000000C";
 			mem(18) <= X"00000001";
 			mem(19) <= X"FFFFFFF6";
