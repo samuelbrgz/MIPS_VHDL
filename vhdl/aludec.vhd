@@ -21,7 +21,6 @@ begin
 										when "100010" => ALUControl <= "110"; -- sub
 										when "100100" => ALUControl <= "000"; -- and
 										when "100101" => ALUControl <= "001"; -- or
-										when "100110" => ALUControl <= "100"; -- xor
 										when others => ALUControl <= "111"; -- instruçao invalida
 									end case;
 		end case;
