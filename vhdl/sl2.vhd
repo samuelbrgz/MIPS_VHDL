@@ -1,5 +1,6 @@
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 
 entity sl2 is
     port (
@@ -12,6 +13,6 @@ architecture behavorial of sl2 is
     begin
         process(a)
         begin
-            y <= a sll 2;
+            y <= std_logic_vector(shift_left(unsigned(a), 2));
         end process;
 end architecture;

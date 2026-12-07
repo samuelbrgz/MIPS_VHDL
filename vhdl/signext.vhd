@@ -17,5 +17,5 @@ architecture behavorial of signext is
             else
                 y <= x"0000" & a;
             end if;    
-        end process
+        end process;
 end architecture;

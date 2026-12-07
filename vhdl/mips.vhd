@@ -3,10 +3,10 @@ use IEEE.STD_LOGIC_1164.ALL;
 
 entity mips is
   Port ( 
-    clk     	: in  std_logic;
+   clk     	: in  std_logic;
 	rst     	: in  std_logic;
 	zero            : out std_logic;
-    overflow        : out std_logic;
+   overflow        : out std_logic;
 	Result        	: out std_logic_vector(31 downto 0);
 	WriteData	: out std_logic_vector(31 downto 0);
 	PC		: out std_logic_vector(31 downto 0);
@@ -26,6 +26,14 @@ architecture Behavioral of mips is
     signal SignImmSh : std_logic_vector(31 downto 0);
     signal ALUResult : std_logic_vector(31 downto 0);
     signal ReadData : std_logic_vector(31 downto 0);
+	 signal PCSrc : std_logic;
+	 
+	 signal PCBranchInternal : std_logic_vector(31 downto 0);
+	 signal PCInternal : std_logic_vector(31 downto 0);
+	 signal OverflowInternal : std_logic;
+	 signal ResultInternal : std_logic_vector(31 downto 0);
+	 signal WriteDataInternal : std_logic_vector(31 downto 0);
+	 signal ZeroInternal : std_logic;
 
     signal MemtoReg : std_logic;
     signal MemWrite : std_logic;
@@ -62,7 +70,7 @@ architecture Behavioral of mips is
 	 generic(width: integer);
         port(
             clk   : in STD_LOGIC; 
-            reset : in STD_LOGIC;
+            rst : in STD_LOGIC;
             d     : in STD_LOGIC_VECTOR(width-1 downto 0);
             q     : out STD_LOGIC_VECTOR(width-1 downto 0)
         );
@@ -123,8 +131,8 @@ begin
     pcmux: mux2 generic map(32)
     port map(
         d0 => PCPlus4, 
-	    d1 => PCBranch, 
-        s => Branch and zero, 
+	     d1 => PCBranchInternal, 
+        s => PCSrc, 
         y => PCNext
     );	 
 	 
@@ -133,18 +141,18 @@ begin
         clk   => clk,
         rst   => rst,
         d     => PCNext,
-        q     => PC
+        q     => PCInternal
     );	 
 	 
     imem1: imem
     port map(
-        addr => PC(9 downto 2),
+        addr => PCInternal(9 downto 2),
         rd   => Instr
     );	 
 	 
     pcadd1: adder
     port map(
-        a  => PC,
+        a  => PCInternal,
         b  => x"00000004",
         y  => PCPlus4
     );
@@ -152,7 +160,7 @@ begin
     se: signext
     port map(
 	    a => Instr(15 downto 0),
-        y => SignImm
+       y => SignImm
     );
 
     immsh: sl2
@@ -165,7 +173,7 @@ begin
     port map(
         a => SignImmSh,
         b => PCPlus4,
-        y => PCBranch
+        y => PCBranchInternal
     );
 	  
     cont: controller
@@ -174,7 +182,7 @@ begin
         funct      => Instr(5 downto 0),
         memtoreg   => MemtoReg,
         memwrite   => MemWrite,
-	    branch     => Branch,
+	     branch     => Branch,
         alusrc     => ALUSrc,
         regdst     => RegDst,
         regwrite   => RegWrite,
@@ -184,14 +192,14 @@ begin
     rf: regfile
     port map(
         clk => clk,
-        we3 => RegWrite and not overflow,
+        we3 => RegWrite and not OverflowInternal,
         rst => rst,
         ra1 => Instr(25 downto 21), 
         ra2 => Instr(20 downto 16), 
         wa3 => WriteReg, 
-        wd3 => Result,
+        wd3 => ALUResult,
         rd1 => SrcA, 
-        rd2 => WriteData
+        rd2 => WriteDataInternal
     );
     
     wrmux: mux2 generic map(5)
@@ -204,7 +212,7 @@ begin
         
     srcbmux: mux2 generic map(32)
     port map(
-        d0=> WriteData,
+        d0=> WriteDataInternal,
         d1=> SignImm,
         s => ALUSrc,
         y => SrcB
@@ -213,12 +221,19 @@ begin
     mainalu: alu
     port map(
 	    alucontrol => ALUControl,
-        SrcA       => SrcA,
-        SrcB       => SrcB,
-        aluresult  => ALUResult,
-        overflow   => overflow,
-        shamt      => Instr(10 downto 6),
-	    zero       => zero
+       SrcA       => SrcA,
+       SrcB       => SrcB,
+       aluresult  => ALUResult,
+       overflow   => OverflowInternal,
+       shamt      => Instr(10 downto 6),
+	    zero       => ZeroInternal
     );
 	 
+	 Result <= ALUResult;
+	 PCSrc <= Branch and ZeroInternal;
+	 PCBranch <= PCBranchInternal;
+	 PC <= PCInternal;
+	 overflow <= OverflowInternal;
+	 WriteData <= WriteDataInternal;
+	 zero <= ZeroInternal;
 end Behavioral;
