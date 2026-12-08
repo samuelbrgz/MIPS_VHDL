@@ -1,0 +1,457 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+
+\lstset{language=VHDL, basicstyle=\ttfamily\footnotesize, frame=single,
+  columns=fullflexible, keepspaces=true, numbers=none, aboveskip=4pt, belowskip=4pt}
+
+% Marca itens que ainda dependem de captura/valor a ser obtido pelo grupo
+\newcommand{\pend}[1]{\textcolor{red}{[#1]}}
+
+\sloppy
+\raggedbottom
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+
+\title{Processador MIPS Uniciclo para Instruções Tipo-R em VHDL}
+
+\author{Eloisa Franco De Souza\inst{1}, João Sérgio Borba\inst{1}, Samuel Borges\inst{1}, Matheus Mesquita\inst{1}}
+
+\address{Faculdade de Engenharia -- Universidade Federal de Mato Grosso (UFMT)\\
+  Várzea Grande -- MT -- Brasil
+  \email{elofranco76@gmail.com, joao.borba@sou.ufmt.br}
+  \email{samuelvborgess@gmail.com, matheusmesquitay@gmail.com}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{resumo}
+Este trabalho apresenta o projeto, a implementação em VHDL e a validação de um processador MIPS uniciclo capaz de executar as instruções aritméticas e lógicas do tipo R add, sub, and e or, baseado na arquitetura proposta por Harris \& Harris \cite{harris2013}. O caminho de dados é composto por contador de programa, memória de instruções, banco de registradores, unidade de controle (decodificador principal e decodificador da ULA), ULA com detecção de overflow, multiplexadores, somadores, extensor de sinal e deslocador. Um programa de teste com 14 instruções foi desenvolvido no MARS e executado no DrMIPS e no ModelSim (Questa), e o projeto foi sintetizado no Quartus Prime. Todos os registradores de destino das instruções sem overflow apresentaram os valores esperados nas ferramentas, a ULA apresentou os valores esperados no \emph{testbench}.
+
+\end{resumo}
+
+
+\section{Metodologia}
+
+Esta seção descreve as ferramentas, a arquitetura projetada, a organização da unidade de
+controle e da ULA, a implementação em VHDL, o programa de teste e a estratégia de verificação.
+
+\subsection{Ferramentas utilizadas}
+
+A Tabela \ref{tab:ferramentas} lista as ferramentas utilizadas e suas finalidades. O MARS foi usado para escrever, montar e validar o programa Assembly. já o DrMIPS drmips permitiu visualizar o fluxo de dados no caminho de dados uniciclo. Para a execusão dos testbenches utilizou-se o ModelSim e no Quartus Prime foi realizado a síntese, a geração do RTL e a análise temporal. Na síntese foi selecionado o FPGA Cyclone IV E EP4CE115F29C7.
+
+\begin{table}[!htb]
+\centering
+\caption{Ferramentas utilizadas}
+\label{tab:ferramentas}
+\small
+\begin{tabular}{|l|l|l|}
+\hline
+\textbf{Ferramenta} & \textbf{Versão} & \textbf{Finalidade} \\ \hline
+MARS          & 4.5                       & Montagem do programa Assembly \\ \hline
+DrMIPS        & 2.0.4                     & Simulação do MIPS uniciclo          \\ \hline
+ModelSim (Questa) & 2025.2                & Simulação dos \emph{testbenches} VHDL          \\ \hline
+Quartus Prime & 25.1std.0 Lite & Síntese, RTL e análise temporal          \\ \hline
+\end{tabular}
+\end{table}
+
+
+\subsection{Arquitetura proposta}
+
+O processador segue a microarquitetura uniciclo de Harris \& Harris \cite{harris2013}, restrita às instruções do tipo R, já que no enunciado especifica que deve ser implementado apenas as instruções do tipo R. A Figura \ref{fig:datapath} apresenta o caminho de dados
+efetivamente implementado. Como se trata de uma arquitetura uniciclo, todas as etapas de uma instrução são concluídas em um único clock.
+
+\begin{enumerate}
+\item \textbf{fetch}: o PC endereça a memória de instruções e um somador calcula $PC+4$;
+\item \textbf{decode}: os campos op e funct são enviados à unidade de controle e os campos rs e rt selecionam os registradores lidos no banco;
+\item \textbf{execute}: a ULA realiza a operação indicada por ALUControl sobre SrcA e SrcB;
+\item \textbf{write back}: na borda de subida seguinte o resultado é gravado o registrador \texttt{rd} e o PC é atualizado.
+\end{enumerate}
+
+O PC é um registrador de 32 bits com reset assíncrono, já  a memória de instruções fornece a instrução de 32 bits do endereço atual. O banco de registradores possui duas portas de leitura combinacionais e uma de escrita síncrona. A unidade de controle gera os sinais a partir de op e funct. A ULA executa as operações e sinaliza zero e overflow. Os multiplexadores escolhem o registrador de destino (rt ou rd), o segundo operando da ULA (registrador ou imediato) e o próximo PC. Os somadores calculam $PC+4$ e o endereço de desvio, obtido pela extensão de sinal do imediato de 16 bits seguida do deslocamento de 2 bits à esquerda. 
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.74\linewidth]{figuras/Caminho de dados do processador MIPS.png}
+\caption{Caminho de dados do processador MIPS uniciclo implementado, adaptado de Harris \& Harris}
+\label{fig:datapath}
+\end{figure}
+
+
+\subsection{Unidade de controle e ULA}
+
+A unidade de controle é composta por dois blocos. O decodificador principal analisa o opcode e gera os sinais de controle do caminho
+de dados e o código ALUOp, o decodificador da ULA combina
+ALUOp com o funct para produzir o ALUControl. Quando
+$ALUOp=10$ (tipo R), o campo funct define a operação conforme a
+Tabela~\ref{tab:funct}, os códigos $ALUOp=00$ e $01$ foram mantidos, gerando soma e subtração. Um funct não suportado gera
+$ALUControl=111$, e o controller força $RegWrite=0$ para evitar que uma instrução inválida altere o banco de registradores.
+
+\begin{table}[!htb]
+\centering
+\caption{Decodificação Funct para ALUControl}
+\label{tab:funct}
+\small
+\begin{tabular}{|l|c|c|l|}
+\hline
+\textbf{Instrução} & \textbf{Funct} & \textbf{ALUControl} & \textbf{Operação na ULA} \\ \hline
+add & 100000 & 010 & $SrcA + SrcB$ (com sinal) \\ \hline
+sub & 100010 & 110 & $SrcA - SrcB$ (com sinal) \\ \hline
+and & 100100 & 000 & $SrcA \;\text{AND}\; SrcB$ \\ \hline
+or  & 100101 & 001 & $SrcA \;\text{OR}\; SrcB$ \\ \hline
+outros & --  & 111 & resultado 0, escrita bloqueada \\ \hline
+\end{tabular}
+\end{table}
+
+A Tabela~\ref{tab:controle} apresenta os sinais gerados pelo maindec. Os sinais MemtoReg e MemWrite foram mantidos na interface, fixos em 0, por não haver memória de dados.
+
+\begin{table}[!htb]
+\centering
+\caption{Sinais de controle gerados pelo \texttt{maindec}}
+\label{tab:controle}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{|l|c|c|c|c|c|c|c|c|}
+\hline
+\textbf{Instrução} & \textbf{Op} & \textbf{RegWrite} & \textbf{RegDst} & \textbf{ALUSrc} & \textbf{Branch} & \textbf{MemWrite} & \textbf{MemtoReg} & \textbf{ALUOp} \\ \hline
+Tipo R        & 000000 & 1 & 1 & 0 & 0 & 0 & 0 & 10 \\ \hline
+Outros & -- & 0 & 0 & 0 & 0 & 0 & 0 & 00 \\ \hline
+\end{tabular}
+\end{table}
+
+A ULA realiza soma e subtração em complemento de dois e as operações lógicas bit a bit. A saída zero vale 1 quando o resultado é nulo, e o overflow é detectado apenas nas operações aritméticas, a partir dos bits de sinal dos operandos ($a_{31}$, $b_{31}$) e do resultado ($r_{31}$):
+\begin{equation*}
+OV_{add} = \overline{(a_{31} \oplus b_{31})}\cdot(a_{31} \oplus r_{31}), \qquad
+OV_{sub} = (a_{31} \oplus b_{31})\cdot(a_{31} \oplus r_{31}).
+\end{equation*}
+
+
+Em relação ao modelo de referência, as alterações foram: 
+
+\begin{itemize}
+    \item a saída overflow da ULA, usada para bloquear a escrita no banco, reproduzindo o comportamento do MIPS, em que add/ sub com overflow nãoQuartus alteram o registrador de destino;
+    \item o código 111 para funct inválido;
+    \item a remoção da memória de dados. 
+\end{itemize}
+
+\subsection{Implementação em VHDL}
+
+O projeto foi descrito de forma estrutural: a entidade de mais alto nível, mips, declara os componentes e os interliga por sinais internos, enquanto cada bloco é descrito em sua própria entidade. A Tabela~\ref{tab:entidades} resume a responsabilidade de cada entidade.
+
+\begin{table}[!htb]
+\centering
+\caption{Entidades implementadas}
+\label{tab:entidades}
+\small
+\begin{tabular}{|l|l|}
+\hline
+\textbf{Entidade} & \textbf{Responsabilidade} \\ \hline
+\texttt{mips}       & Integração do processador (entidade de topo) \\ \hline
+\texttt{controller} & Unidade de controle; instancia \texttt{maindec} e \texttt{aludec} \\ \hline
+\texttt{maindec}    & Decodificação do \emph{opcode} e geração dos sinais de controle \\ \hline
+\texttt{aludec}     & Decodificação de \texttt{funct}/\texttt{ALUOp} em \texttt{ALUControl} \\ \hline
+\texttt{alu}        & Operações aritméticas e lógicas, sinais \texttt{zero} e \texttt{overflow} \\ \hline
+\texttt{regfile}    & Banco de 32 registradores de 32 bits, \$zero fixo em 0 \\ \hline
+\texttt{imem}       & Memória de instruções de 256 palavras (inicializada por \texttt{memfile.mif}) \\ \hline
+\texttt{mux2}       & Multiplexador 2:1 com largura parametrizável (\texttt{generic}) \\ \hline
+\texttt{adder}      & Somadores de $PC+4$ e do endereço de desvio \\ \hline
+\texttt{flopr}      & Registrador do PC com \emph{reset} assíncrono \\ \hline
+\texttt{signext}    & Extensão de sinal de 16 para 32 bits \\ \hline
+\texttt{sl2}        & Deslocamento lógico de 2 bits à esquerda \\ \hline
+\end{tabular}
+\end{table}
+
+As interfaces das entidades estão na Tabela~\ref{tab:portas}. O mux2 e o flopr usam o generic width, o que permite reutilizar a mesma
+entidade para o multiplexador de 5 bits do registrador de destino e para os de 32 bits do PC e de SrcB (wrmux: mux2 generic map(5)e srcbmux: mux2 generic map(32)). Na instância do banco, a porta de escrita recebe we3 => RegWrite and not OverflowInternal. A memória de
+instruções é endereçada pelos bits PC(9 downto 2).
+
+
+\begin{table}[!htb]
+\centering
+\caption{Interfaces das entidades (largura em bits; \emph{W} = \texttt{generic width})}
+\label{tab:portas}
+\footnotesize
+\begin{tabular}{|l|p{5.2cm}|p{5.6cm}|}
+\hline
+\textbf{Entidade} & \textbf{Entradas} & \textbf{Saídas} \\ \hline
+\texttt{mips}       & clk (1), rst (1) & zero (1), overflow (1), Result (32), WriteData (32), PC (32), PCBranch (32) \\ \hline
+\texttt{controller} & Op (6), Funct (6) & MemtoReg, MemWrite, Branch, ALUSrc, RegDst, RegWrite (1 cada), ALUControl (3) \\ \hline
+\texttt{maindec}    & Opcode (6) & MemtoReg, MemWrite, Branch, ALUSrc, RegDst, RegWrite (1 cada), ALUOp (2) \\ \hline
+\texttt{aludec}     & Funct (6), ALUOp (2) & ALUControl (3) \\ \hline
+\texttt{alu}        & SrcA (32), SrcB (32), ALUControl (3), shamt (5) & ALUResult (32), zero (1), overflow (1) \\ \hline
+\texttt{regfile}    & clk, rst, WE3 (1 cada), rA1, rA2, wa3 (5 cada), WD3 (32) & RD1 (32), RD2 (32) \\ \hline
+\texttt{imem}       & addr (8) & rd (32) \\ \hline
+\texttt{mux2}       & d0 (\emph{W}), d1 (\emph{W}), s (1) & y (\emph{W}) \\ \hline
+\texttt{flopr}      & d (\emph{W}), clk (1), rst (1) & q (\emph{W}) \\ \hline
+\texttt{adder}      & a (32), b (32) & y (32) \\ \hline
+\texttt{signext}    & a (16) & y (32) \\ \hline
+\texttt{sl2}        & a (32) & y (32) \\ \hline
+\end{tabular}
+\end{table}
+
+
+\subsection{Programa de teste}
+
+O programa de teste (Tabela~\ref{tab:programa}) foi escrito e validado no MARS e possui 14 instruções. Cada instrução grava em um registrador diferente, o que permite conferir todos os resultados ao final da execução. Foram contemplados: operandos positivos, negativos e nulos; resultado zero (sub \$s7); uso do resultado da instrução anterior; as quatro combinações de bits nas operações lógicas, obtidas com \$s3 (final 0110) e \$s1 (final 110); tentativa de escrita em \$zero; e, por último, um overflow em add e outro em sub.
+
+\begin{table}[!htb]
+\centering
+\caption{Programa de teste (endereços na memória de instruções do VHDL; no MARS, somar 0x00400000)}
+\label{tab:programa}
+\footnotesize
+\begin{tabular}{|c|l|c|l|}
+\hline
+\textbf{Endereço} & \textbf{Instrução Assembly} & \textbf{Hexadecimal} & \textbf{Cenário testado} \\ \hline
+0x00 & \texttt{add \$t0, \$s1, \$s3}   & 02334020 & Positivo + negativo \\ \hline
+0x04 & \texttt{add \$t1, \$s1, \$zero} & 02204820 & Operando zero \\ \hline
+0x08 & \texttt{add \$s0, \$s3, \$s4}   & 02748020 & Negativo + negativo \\ \hline
+0x0C & \texttt{sub \$t2, \$s2, \$s1}   & 02515022 & Pos. $-$ pos., resultado negativo \\ \hline
+0x10 & \texttt{sub \$t3, \$t2, \$s3}   & 01535822 & Usa resultado anterior (\$t2) \\ \hline
+0x14 & \texttt{sub \$t4, \$s3, \$zero} & 02606022 & Negativo $-$ zero \\ \hline
+0x18 & \texttt{sub \$s7, \$s1, \$s1}   & 0231B822 & Resultado zero (\texttt{zero} = 1) \\ \hline
+0x1C & \texttt{and \$t5, \$s3, \$s1}   & 02716824 & Quatro combinações de bits \\ \hline
+0x20 & \texttt{and \$t6, \$s1, \$zero} & 02207024 & Operando zero \\ \hline
+0x24 & \texttt{or \$t7, \$s3, \$s1}    & 02717825 & Quatro combinações de bits \\ \hline
+0x28 & \texttt{or \$t8, \$s1, \$zero}  & 0220C025 & Operando zero \\ \hline
+0x2C & \texttt{add \$zero, \$s1, \$s1} & 02310020 & Tentativa de escrita em \$zero \\ \hline
+0x30 & \texttt{add \$v0, \$s5, \$s2}   & 02B21020 & \emph{Overflow}: 0x7FFFFFFF + 1 \\ \hline
+0x34 & \texttt{sub \$v1, \$s6, \$s2}   & 02D21822 & \emph{Overflow}: 0x80000000 $-$ 1 \\ \hline
+\end{tabular}
+\end{table}
+
+Como o processador não implementa instruções do tipo I não é
+possível carregar valores por programa. Os valores iniciais da Tabela~\ref{tab:iniciais} são carregados pelo regfile durante o reset e foram inseridos manualmente, com os mesmos valores, no MARS e no DrMIPS, os demais registradores começam em zero. O código de
+máquina foi exportado do MARS para o arquivo memfile.dat e convertido em memfile.mif, que inicializa a memória de instruções por meio do atributo ram\_init\_file.
+
+\begin{table}[!htb]
+\centering
+\caption{Valores iniciais dos registradores (demais registradores = 0x00000000)}
+\label{tab:iniciais}
+\footnotesize
+\begin{tabular}{|l|c|c|r|l|}
+\hline
+\textbf{Registrador} & \textbf{Número} & \textbf{Hexadecimal} & \textbf{Decimal} & \textbf{Finalidade} \\ \hline
+\$s1 & 17 & 0x0000000C & 12 & Positivo \\ \hline
+\$s2 & 18 & 0x00000001 & 1 & Positivo; ``+1'' dos \emph{overflows} \\ \hline
+\$s3 & 19 & 0xFFFFFFF6 & $-10$ & Negativo \\ \hline
+\$s4 & 20 & 0xFFFFFFFB & $-5$ & Negativo \\ \hline
+\$s5 & 21 & 0x7FFFFFFF & 2.147.483.647 & Maior positivo de 32 bits \\ \hline
+\$s6 & 22 & 0x80000000 & $-2.147.483.648$ & Menor negativo de 32 bits \\ \hline
+\end{tabular}
+\end{table}
+
+
+\subsection{Estratégia de verificação}
+
+A verificação foi feita em duas etapas. Primeiro, o programa foi executado no MARS e no DrMIPS para obter os valores de referência. Em seguida, dois testbenches foram simulados no ModelSim. O tb\_alu aplica 20 vetores à ULA isolada (6 de soma, 6 de subtração, 4 de AND e 4 de OR), incluindo os quatro casos de \emph{overflow} possíveis e a verificação de que operações lógicas nunca sinalizam overflow, cada vetor é conferido por assert sobre ALUResult, zero e overflow. O
+tb\_mips instancia o processador completo, gera um relógio de 10~ns, mantém o reset ativo por 22~ns, verifica o PC após o primeiro ciclo e, ao final do programa, compara os 14 registradores de destino com os valores esperados, acessando o banco por meio de init\_signal\_spy. A Tabela~\ref{tab:vetores} resume os cenários verificados.
+
+\begin{table}[!htb]
+\centering
+\caption{Vetores de teste}
+\label{tab:vetores}
+\footnotesize
+\begin{tabular}{|l|>{\raggedright\arraybackslash}p{6.8cm}|>{\raggedright\arraybackslash}p{4.9cm}|}
+\hline
+\textbf{Componente} & \textbf{Teste} & \textbf{Resultado esperado} \\ \hline
+ULA  & ADD: pos+neg, com zero, neg+neg, pos+pos & 00000002, 0000000C, FFFFFFF1, 0000000D \\ \hline
+ULA  & ADD com \emph{overflow} (7FFFFFFF+1, 80000000+FFFFFFFF) & 80000000 e 7FFFFFFF, \texttt{overflow} = 1 \\ \hline
+ULA  & SUB: 1$-$12, $-11-(-10)$, $-10-0$ & FFFFFFF5, FFFFFFFF, FFFFFFF6 \\ \hline
+ULA  & SUB com resultado zero (12$-$12) & 00000000, \texttt{zero} = 1 \\ \hline
+ULA  & SUB com \emph{overflow} (80000000$-$1, 7FFFFFFF$-$FFFFFFFF) & 7FFFFFFF e 80000000, \texttt{overflow} = 1 \\ \hline
+ULA  & AND: 4 combinações, com zero, F and F, 7FFFFFFF and 1 & 00000004, 00000000, FFFFFFFF, 00000001 \\ \hline
+ULA  & OR: 4 combinações, com zero, 0 or 0, 7FFFFFFF or 1 & FFFFFFFE, 0000000C, 00000000, 7FFFFFFF \\ \hline
+ULA  & Operações lógicas & \texttt{overflow} = 0 \\ \hline
+MIPS & PC após o primeiro ciclo & 0x00000004 \\ \hline
+MIPS & Escrita nos 11 registradores de destino & Valores da Tabela~\ref{tab:comparacao} \\ \hline
+MIPS & Escrita em \$zero & Valor preservado (0) \\ \hline
+MIPS & \emph{Overflow} em \texttt{add \$v0} e \texttt{sub \$v1} & Escrita bloqueada (0) \\ \hline
+\end{tabular}
+\end{table}
+
+
+\section{Resultados}
+
+\subsection{Simulação no DrMIPS}
+
+O programa foi carregado no DrMIPS com o caminho de dados uniciclo (unicycle.cpu). A Figura~\ref{fig:drmips_add} mostra a execução de add \$t0, \$s1, \$s3: o banco lê os registradores 17 e 19 (valores 12 e $-10$, exibidos em decimal), a ULA produz 2 e o registrador de destino 8 (\$t0, destacado em vermelho) recebe o resultado no fim do ciclo. A Figura~\ref{fig:drmips_and} mostra and \$t5, \$s3, \$s1 com PC = 0x1C: as entradas $-10$ (0xFFFFFFF6) e 12 (0x0000000C) produzem 4, e o painel de registradores já contém os resultados das sete instruções anteriores. 
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.74\linewidth]{figuras/drmips_datapath_add.png}
+\caption{Execução da instrução aritmética \texttt{add \$t0, \$s1, \$s3} no DrMIPS.}
+\label{fig:drmips_add}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.74\linewidth]{figuras/rmips_datapath_and.png}
+\caption{Execução da instrução lógica \texttt{and \$t5, \$s3, \$s1} no DrMIPS.}
+\label{fig:drmips_and}
+\end{figure}
+
+A Figura~\ref{fig:drmips_final} mostra o código de máquina gerado pelo DrMIPS, e o estado final dos registradores (PC = 0x38). Como o DrMIPS não detecta overflow, \$v0 e \$v1 receberam 0x80000000 e 0x7FFFFFFF. No MARS, a instrução \texttt{add \$v0} gerou exceção de overflow aritmético (Coproc~0: cause = 0x30, epc = 0x00400030) e \$v0 não foi escrito. Para alcançar a última instrução, a add foi trocada temporariamente por addu, e a sub \$v1 também gerou exceção (epc = 0x00400034).
+
+\begin{figure}[!htb]
+\centering
+\begin{minipage}[c]{0.74\linewidth}
+  \includegraphics[width=\linewidth]{figuras/drmips_codigo.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.22\linewidth}
+  \centering
+  \includegraphics[height=4.4cm]{figuras/DRMIPS_REGISTRADORESFINAL.png}
+\end{minipage}
+\caption{Programa montado no DrMIPS (esquerda) e estado final dos registradores (direita).}
+\label{fig:drmips_final}
+\end{figure}
+
+
+
+\subsection{Simulação no ModelSim}
+
+Teste da ULA (tb\_alu): As Figuras~\ref{fig:tb_alu1} e~\ref{fig:tb_alu2} mostram as formas de onda dos 20 vetores, com os sinais em hexadecimal. Cada intervalo de 10~ns corresponde a um vetor. Na soma, os resultados 00000002, 0000000C, FFFFFFF1 e 0000000D
+são produzidos sem overflow, e os casos 7FFFFFFF+1 e 80000000+FFFFFFFF levam overflow a 1. Na subtração ($ALUControl=110$), 12$-$12 resulta em 0 com zero = 1, e os dois casos limite sinalizam overflow. Nas operações AND (000) e OR (001), os resultados 00000004 e FFFFFFFE confirmam as quatro combinações de bits, e overflow permanece em 0, inclusive com o operando 7FFFFFFF. Todos os valores observados coincidem com os esperados.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figuras/questa_tb_alu_1.png}
+\caption{Formas de onda do \texttt{tb\_alu}: vetores de soma, subtração e início dos testes de AND.}
+\label{fig:tb_alu1}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figuras/questa_tb_alu_2.png}
+\caption{Formas de onda do \texttt{tb\_alu}: vetores de AND e OR.}
+\label{fig:tb_alu2}
+\end{figure}
+
+\textbf{Teste do processador (tb\_mips}). A Figura~\ref{fig:tb_mips} apresenta a execução do programa completo: após o reset, o PC avança 4 a cada borda de subida do relógio, Result exibe o resultado de cada instrução e os registradores de destino são atualizados no ciclo seguinte. 
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figuras/tb_mips.png}
+    \caption{Formas de onda do testbench do processador tb\_mip.}
+    \label{fig:tb_mips}
+\end{figure}
+
+
+
+\subsection{Síntese no Quartus}
+
+A Figura~\ref{fig:quartus_rtl} mostra o RTL Viewer do processador, no qual se identificam as instâncias e as portas lógicas que geram PCSrc e o sinal de escrita do banco. A compilação foi concluída com sucesso (Figura~\ref{fig:quartus_resumo}), com os recursos da Tabela~\ref{tab:recursos}. A maior parte dos registradores e elementos lógicos corresponde ao banco de registradores, implementado em flip-flops, pois a leitura assíncrona e o reset com valores iniciais impedem o uso de blocos de memória.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.8\linewidth]{figuras/quartus_rtl.png}
+\caption{RTL Viewer do processador MIPS no Quartus Prime.}
+\label{fig:quartus_rtl}
+\end{figure}
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=0.6\linewidth]{figuras/quartus_resumo.png}
+\caption{Resumo da compilação no Quartus Prime (\emph{Flow Summary}).}
+\label{fig:quartus_resumo}
+\end{figure}
+
+\begin{table}[!htb]
+\centering
+\begin{minipage}[t]{0.52\linewidth}
+\centering
+\caption{Recursos utilizados (EP4CE115F29C7)}
+\label{tab:recursos}
+\small
+\begin{tabular}{|l|r|}
+\hline
+\textbf{Recurso} & \textbf{Utilizado} \\ \hline
+Elementos lógicos & 1.512 / 114.480 (1\%) \\ \hline
+Registradores     & 798 \\ \hline
+Pinos             & 132 / 529 (25\%) \\ \hline
+Bits de memória   & 0 / 3.981.312 (0\%) \\ \hline
+Multiplic. 9 bits & 0 / 532 (0\%) \\ \hline
+\end{tabular}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.44\linewidth}
+\centering
+\caption{Análise temporal}
+\label{tab:timing}
+\small
+\begin{tabular}{|l|r|}
+\hline
+\textbf{Parâmetro} & \textbf{Resultado} \\ \hline
+$F_{max}$ (1200mV 85C) & 67,48 MHz \\ \hline
+Período mínimo & 14,82 ns \\ \hline
+\end{tabular}
+\end{minipage}
+\end{table}
+
+A frequência máxima estimada pelo Timing Analyzer (Tabela~\ref{tab:timing}), no modelo mais lento (1200~mV, 85~°C), foi de 67,48~MHz. Ela é o inverso do atraso do caminho crítico entre registradores: em um processador uniciclo, esse caminho inclui a leitura da memória de instruções, a leitura do banco, a ULA e a escrita no banco dentro do mesmo ciclo, de modo que um relógio acima de 67,48~MHz (período menor que 14,82~ns) não garantiria a captura correta dos resultados.
+
+
+\subsection{Comparação dos resultados}
+
+A Tabela~\ref{tab:comparacao} compara os valores esperados com os obtidos nas ferramentas.
+
+
+\begin{table}[!htb]
+\centering
+\caption{Comparação dos registradores de destino (hexadecimal)}
+\label{tab:comparacao}
+\footnotesize
+\begin{tabular}{|l|l|c|c|c|c|}
+\hline
+\textbf{Reg.} & \textbf{Instrução} & \textbf{Esperado} & \textbf{MARS} & \textbf{DrMIPS} & \textbf{ModelSim} \\ \hline
+\$t0   & \texttt{add \$t0, \$s1, \$s3}   & 00000002 & 00000002 & 00000002 & 00000002 \\ \hline
+\$t1   & \texttt{add \$t1, \$s1, \$zero} & 0000000C & 0000000C & 0000000C & 0000000C \\ \hline
+\$s0   & \texttt{add \$s0, \$s3, \$s4}   & FFFFFFF1 & FFFFFFF1 & FFFFFFF1 & FFFFFFF1 \\ \hline
+\$t2   & \texttt{sub \$t2, \$s2, \$s1}   & FFFFFFF5 & FFFFFFF5 & FFFFFFF5 & FFFFFFF5 \\ \hline
+\$t3   & \texttt{sub \$t3, \$t2, \$s3}   & FFFFFFFF & FFFFFFFF & FFFFFFFF & FFFFFFFF \\ \hline
+\$t4   & \texttt{sub \$t4, \$s3, \$zero} & FFFFFFF6 & FFFFFFF6 & FFFFFFF6 & FFFFFFF6 \\ \hline
+\$s7   & \texttt{sub \$s7, \$s1, \$s1}   & 00000000 & 00000000 & 00000000 & 00000000 \\ \hline
+\$t5   & \texttt{and \$t5, \$s3, \$s1}   & 00000004 & 00000004 & 00000004 & 00000004 \\ \hline
+\$t6   & \texttt{and \$t6, \$s1, \$zero} & 00000000 & 00000000 & 00000000 & 00000000 \\ \hline
+\$t7   & \texttt{or \$t7, \$s3, \$s1}    & FFFFFFFE & FFFFFFFE & FFFFFFFE & FFFFFFFE \\ \hline
+\$t8   & \texttt{or \$t8, \$s1, \$zero}  & 0000000C & 0000000C & 0000000C & 0000000C \\ \hline
+\$zero & \texttt{add \$zero, \$s1, \$s1} & 00000000 & 00000000 & 00000000 & ---$^{4}$ \\ \hline
+\$v0   & \texttt{add \$v0, \$s5, \$s2}   & 00000000 & 00000000$^{1}$ & 80000000$^{2}$ & 80000000$^{3}$ \\ \hline
+\$v1   & \texttt{sub \$v1, \$s6, \$s2}   & 00000000 & 00000000$^{1}$ & 7FFFFFFF$^{2}$ & 7FFFFFFF$^{3}$ \\ \hline
+\multicolumn{6}{|l|}{$^{1}$ Exceção de \emph{overflow}; registrador não escrito.} \\
+\multicolumn{6}{|l|}{$^{2}$ O DrMIPS não detecta \emph{overflow} e grava o valor truncado.} \\
+\multicolumn{6}{|l|}{$^{3}$ A ULA sinaliza \emph{overflow} = 1 (testes 5 e 11), mas o resultado truncado aparece em \texttt{ALUResult}.} \\
+\multicolumn{6}{|l|}{$^{4}$ Não coberto pelo \emph{testbench} da ULA; o registrador \$zero é fixo em zero pelo banco de registradores.} \\ \hline
+\end{tabular}
+\end{table}
+
+Os 12 registradores das instruções sem overflow apresentaram os mesmos valores no MARS e no DrMIPS, iguais aos esperados, o que confirma a codificação das instruções, o uso correto de valores produzidos por instruções anteriores (\$t3) e a proteção do  egistrador \$zero. A única divergência ocorre em \$v0 e \$v1 e decorre do tratamento de overflow de cada ferramenta: o MARS segue a especificação MIPS e gera exceção sem escrever o destino, enquanto o
+DrMIPS realiza a operação e grava o resultado truncado. O processador implementado reproduz o comportamento do MARS ao bloquear a escrita quando overflow = 1, sem, contudo,
+desviar para um tratador de exceção. 
+
+
+\section{Conclusões}
+
+O objetivo do trabalho foi alcançado, pois foi implementado em VHDL um processador MIPS uniciclo capaz de executar as instruções add, sub, and e or, com caminho de dados e unidade de controle. A ULA apresentou os valores esperados incluindo a detecção de overflow, e os resultados do programa de teste foram compatíveis entre as ferramentas, com a diferença em \$v0 e \$v1 explicada pela ausência de detecção de overflow no DrMIPS. 
+
+\section{Declaração de Uso de Inteligência Artificial}
+
+Foi utilizado a ferramenta Claude (Anthropic), modelo Claude Opus 5.5, acessado em 8/12/2026. Com o objetivo de revisar a coerência e coesão dos textos, a fim de evitar erros ortográficos e gramaticas. Foram revisadas todas as seções do documento, e como contenção de riscos a ferramenta não realizou nenhuma alteração no texto, apenas apontou onde estava o erro e, de forma manual, ajustamos a escrita do artigo.
+
+\section{Referencias}
+
+HARRIS, David Money; HARRIS, Sarah L. Digital Design and Computer Architecture. 2. ed. Waltham: Morgan Kaufmann, 2013.
+
+\end{document}
